@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vivah Studio — Exact Template Photo Replacer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #faf6f1;
+      color: #2b1d19;
+    }
+    .font-serif-title {
+      font-family: 'Playfair Display', serif;
+    }
+    .font-editorial {
+      font-family: 'Cormorant Garamond', serif;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f3ece2; }
+    ::-webkit-scrollbar-thumb { background: #c9b59c; border-radius: 99px; }
+
+    /* Canvas Wrapper */
+    #canvas-stage {
+      position: relative;
+      display: inline-block;
+      box-shadow: 0 20px 50px rgba(58, 28, 22, 0.14);
+      user-select: none;
+      touch-action: none;
+      background: #fff;
+      overflow: hidden;
+    }
+    #base-bg-img {
+      display: block;
+      max-width: 100%;
+      max-height: 76vh;
+      width: auto;
+      height: auto;
+      pointer-events: none;
+    }
+    /* Overlay Photo Slots */
+    .photo-slot {
+      position: absolute;
+      overflow: hidden;
+      cursor: move;
+      border: 1.5px dashed rgba(196, 150, 74, 0.85);
+      background: rgba(255, 252, 247, 0.18);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .photo-slot.active-slot {
+      border: 2px solid #8b1e2d;
+      box-shadow: 0 0 0 3px rgba(139, 30, 45, 0.22);
+      z-index: 20;
+    }
+    .photo-slot.exporting {
+      border: none !important;
+      box-shadow: none !important;
+      background: transparent !important;
+    }
+    .photo-slot.exporting .slot-ui,
+    .photo-slot.exporting .resize-handle {
+      display: none !important;
+    }
+    .slot-img {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform-origin: center center;
+      pointer-events: none;
+      max-width: none;
+    }
+    .resize-handle {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      right: 0;
+      bottom: 0;
+      background: #8b1e2d;
+      border: 2px solid #fff;
+      border-radius: 3px 0 0 0;
+      cursor: nwse-resize;
+      z-index: 30;
+    }
+    .draw-box-preview {
+      position: absolute;
+      border: 2px dashed #8b1e2d;
+      background: rgba(139, 30, 45, 0.12);
+      pointer-events: none;
+      z-index: 40;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-[#3d161b] text-[#faf3e8] border-b border-[#b89253]/40 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-50">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-full bg-gradient-to-br from-[#d4af6a] to-[#9b7232] flex items-center justify-center text-[#3d161b] font-serif-title font-bold text-lg shadow">
+        V
+      </div>
+      <div>
+        <h1 class="font-serif-title text-lg sm:text-xl tracking-wide leading-tight">Vivah Studio</h1>
+        <p class="text-[11px] text-[#e0c99e] tracking-wider uppercase">Exact Background &amp; Colour Photo Replacer</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 sm:gap-3">
+      <button onclick="document.getElementById('bg-upload-input').click()"
+        class="px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-[#faf3e8] text-[#3d161b] text-xs sm:text-sm font-semibold hover:bg-[#efe3d2] transition shadow-sm flex items-center gap-1.5">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+        <span class="hidden sm:inline">Upload Template</span>
+        <span class="sm:hidden">Template</span>
+      </button>
+      <button onclick="exportFinalPNG()"
+        class="px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg bg-gradient-to-r from-[#c89d4e] to-[#a87c32] text-white text-xs sm:text-sm font-semibold hover:opacity-95 transition shadow flex items-center gap-1.5">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span>Download PNG</span>
+      </button>
+    </div>
+  </header>
+
+  <input type="file" id="bg-upload-input" accept="image/*" class="hidden" onchange="handleBgUpload(event)" />
+  <input type="file" id="slot-photo-input" accept="image/*" class="hidden" onchange="handleSlotPhotoUpload(event)" />
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- Left Sidebar Controls -->
+    <aside class="w-full lg:w-80 bg-white border-b lg:border-b-0 lg:border-r border-[#e8ddd0] p-4 sm:p-5 flex flex-col gap-5 overflow-y-auto">
+
+      <!-- Step 1: Template -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#8b1e2d]">1. Original Template</h2>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#faf3e8] text-[#7a5a3a] font-medium">Background Same</span>
+        </div>
+        <button onclick="document.getElementById('bg-upload-input').click()"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-[#d4be9f] bg-[#fdf9f4] hover:border-[#8b1e2d] hover:bg-[#faf2ee] transition text-sm font-medium text-[#4a3228] flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 text-[#8b1e2d]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          Upload Reference Template Photo
+        </button>
+        <p class="text-[11px] text-[#7b675c] leading-relaxed">
+          Tamaro original template upload karo. Eno background, colour, fonts ane design bilkul same j rahese.
+        </p>
+      </div>
+
+      <hr class="border-[#efe6da]" />
+
+      <!-- Step 2: Add Photo Slot -->
+      <div class="space-y-2.5">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[#8b1e2d]">2. Photo Slot Muki Ne Replace Karo</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-draw-mode" onclick="toggleDrawMode()"
+            class="py-2 px-3 rounded-lg border border-[#d6c2a8] bg-white text-xs font-semibold text-[#3d161b] hover:bg-[#faf3e8] transition flex items-center justify-center gap-1.5">
+            <span>Draw Slot Box</span>
+          </button>
+          <button onclick="addDefaultSlot('rect')"
+            class="py-2 px-3 rounded-lg bg-[#3d161b] text-[#faf3e8] text-xs font-semibold hover:bg-[#521e25] transition flex items-center justify-center gap-1.5">
+            <span>+ Quick Slot</span>
+          </button>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button onclick="addDefaultSlot('arch')" class="py-1.5 px-2 rounded border border-[#e3d4c1] bg-[#fdfaf6] text-[11px] font-medium hover:bg-[#f5eadc]">+ Arch</button>
+          <button onclick="addDefaultSlot('circle')" class="py-1.5 px-2 rounded border border-[#e3d4c1] bg-[#fdfaf6] text-[11px] font-medium hover:bg-[#f5eadc]">+ Circle</button>
+          <button onclick="addDefaultSlot('rounded')" class="py-1.5 px-2 rounded border border-[#e3d4c1] bg-[#fdfaf6] text-[11px] font-medium hover:bg-[#f5eadc]">+ Rounded</button>
+        </div>
+      </div>
+
+      <hr class="border-[#efe6da]" />
+
+      <!-- Step 3: Active Slot Editor -->
+      <div id="slot-controls" class="space-y-3 opacity-50 pointer-events-none transition-opacity">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#8b1e2d]">3. Selected Photo Edit</h2>
+          <button onclick="deleteActiveSlot()" class="text-[11px] font-medium text-red-600 hover:underline">Delete Slot</button>
+        </div>
+
+        <button onclick="document.getElementById('slot-photo-input').click()"
+          class="w-full py-2.5 rounded-lg bg-gradient-to-r from-[#8b1e2d] to-[#a82b3c] text-white text-xs font-semibold shadow hover:opacity-95 transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          Upload / Replace Photo
+        </button>
+
+        <!-- Shape Selector -->
+        <div class="space-y-1">
+          <label class="text-[11px] font-medium text-[#5c483d]">Frame Shape</label>
+          <select id="ctrl-shape" onchange="updateActiveSlotStyle()"
+            class="w-full rounded-lg border border-[#dfd2c2] px-2.5 py-1.5 text-xs bg-[#fdfaf6]">
+            <option value="rect">Rectangle (Normal)</option>
+            <option value="rounded">Rounded Corners</option>
+            <option value="arch">Royal Arch</option>
+            <option value="circle">Circle / Oval</option>
+          </select>
+        </div>
+
+        <!-- Zoom Slider -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="font-medium text-[#5c483d]">Photo Zoom</span>
+            <span id="zoom-val" class="text-[#8b1e2d] font-semibold">100%</span>
+          </div>
+          <input type="range" id="ctrl-zoom" min="50" max="300" value="100" oninput="updateActiveSlotImg()" class="w-full accent-[#8b1e2d]" />
+        </div>
+
+        <!-- Position X / Y -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-[#5c483d]">Move Left/Right</label>
+            <input type="range" id="ctrl-panx" min="-150" max="150" value="0" oninput="updateActiveSlotImg()" class="w-full accent-[#8b1e2d]" />
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] font-medium text-[#5c483d]">Move Up/Down</label>
+            <input type="range" id="ctrl-pany" min="-150" max="150" value="0" oninput="updateActiveSlotImg()" class="w-full accent-[#8b1e2d]" />
+          </div>
+        </div>
+
+        <!-- White Border Toggle & B&W -->
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <label class="flex items-center gap-2 text-xs text-[#4a3228] bg-[#faf5ee] px-2.5 py-2 rounded-lg cursor-pointer">
+            <input type="checkbox" id="ctrl-bw" onchange="updateActiveSlotImg()" class="accent-[#8b1e2d]" />
+            <span>B&amp;W Filter</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs text-[#4a3228] bg-[#faf5ee] px-2.5 py-2 rounded-lg cursor-pointer">
+            <input type="checkbox" id="ctrl-border" onchange="updateActiveSlotStyle()" class="accent-[#8b1e2d]" />
+            <span>White Border</span>
+          </label>
+        </div>
+
+        <!-- Feather / Soft Edge -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="font-medium text-[#5c483d]">Photo Brightness</span>
+            <span id="bright-val" class="text-[#8b1e2d] font-semibold">100%</span>
+          </div>
+          <input type="range" id="ctrl-bright" min="60" max="140" value="100" oninput="updateActiveSlotImg()" class="w-full accent-[#8b1e2d]" />
+        </div>
+      </div>
+
+      <div class="mt-auto pt-3 border-t border-[#efe6da] text-[11px] text-[#7b675c] flex items-center justify-between">
+        <span>Slots added: <strong id="slot-count" class="text-[#3d161b]">0</strong></span>
+        <button onclick="togglePreviewBorders()" id="btn-hide-borders" class="text-[#8b1e2d] font-semibold hover:underline">Hide Borders</button>
+      </div>
+    </aside>
+
+    <!-- Canvas Area -->
+    <main class="flex-1 bg-[#f0e8dd] flex items-center justify-center p-4 sm:p-8 overflow-auto min-h-[520px]">
+
+      <!-- Empty State -->
+      <div id="empty-state" class="max-w-md w-full bg-white rounded-2xl p-8 text-center shadow-lg border border-[#e6d7c3]">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-[#faf1e6] flex items-center justify-center text-[#8b1e2d]">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        </div>
+        <h2 class="font-serif-title text-2xl text-[#3d161b] mb-2">Upload Your Exact Template</h2>
+        <p class="text-sm text-[#6f5a4f] mb-6 leading-relaxed">
+          Tamara phone ke computer mathi koi pan wedding photo template upload karo. Tenu background, colours, text ane layout <strong>exact same</strong> rahese—ane tame direct upar photo replace kari sakso.
+        </p>
+        <button onclick="document.getElementById('bg-upload-input').click()"
+          class="w-full py-3 rounded-xl bg-gradient-to-r from-[#3d161b] to-[#69222c] text-[#faf3e8] font-semibold text-sm shadow-md hover:opacity-95 transition">
+          Select Template Photo to Start
+        </button>
+      </div>
+
+      <!-- Editor Stage -->
+      <div id="canvas-stage" class="hidden rounded-sm">
+        <img id="base-bg-img" alt="Template Background" />
+        <div id="slots-layer" class="absolute inset-0"></div>
+        <div id="draw-preview" class="draw-box-preview hidden"></div>
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    let slots = [];
+    let activeSlotId = null;
+    let isDrawMode = false;
+    let hideBorders = false;
+    let drawStart = null;
+    let dragState = null;
+
+    const stage = document.getElementById('canvas-stage');
+    const bgImg = document.getElementById('base-bg-img');
+    const slotsLayer = document.getElementById('slots-layer');
+    const drawPreview = document.getElementById('draw-preview');
+
+    function handleBgUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        bgImg.onload = () => {
+          document.getElementById('empty-state').classList.add('hidden');
+          stage.classList.remove('hidden');
+          slots = [];
+          activeSlotId = null;
+          renderSlots();
+        };
+        bgImg.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    }
+
+    function toggleDrawMode() {
+      if (stage.classList.contains('hidden')) {
+        alert('Pehla koi template photo upload karo!');
+        return;
+      }
+      isDrawMode = !isDrawMode;
+      const btn = document.getElementById('btn-draw-mode');
+      if (isDrawMode) {
+        btn.classList.add('bg-[#8b1e2d]', 'text-white', 'border-[#8b1e2d]');
+        stage.style.cursor = 'crosshair';
+      } else {
+        btn.classList.remove('bg-[#8b1e2d]', 'text-white', 'border-[#8b1e2d]');
+        stage.style.cursor = 'default';
+      }
+    }
+
+    function addDefaultSlot(shape = 'rect') {
+      if (stage.classList.contains('hidden')) {
+        alert('Pehla koi template photo upload karo!');
+        return;
+      }
+      const rect = stage.getBoundingClientRect();
+      const w = Math.min(rect.width * 0.42, 220);
+      const h = shape === 'circle' ? w : Math.min(rect.height * 0.36, 260);
+      const id = 'slot_' + Date.now();
+      slots.push({
+        id,
+        x: (rect.width - w) / 2,
+        y: (rect.height - h) / 2,
+        w,
+        h,
+        shape,
+        imgSrc: null,
+        zoom: 100,
+        panX: 0,
+        panY: 0,
+        bw: false,
+        border: false,
+        brightness: 100
+      });
+      activeSlotId = id;
+      renderSlots();
+    }
+
+    function renderSlots() {
+      slotsLayer.innerHTML = '';
+      document.getElementById('slot-count').textContent = slots.length;
+
+      slots.forEach((slot) => {
+        const el = document.createElement('div');
+        el.className = 'photo-slot' +
+          (slot.id === activeSlotId ? ' active-slot' : '') +
+          (hideBorders ? ' exporting' : '');
+        el.style.left = slot.x + 'px';
+        el.style.top = slot.y + 'px';
+        el.style.width = slot.w + 'px';
+        el.style.height = slot.h + 'px';
+
+        // Shape styling
+        if (slot.shape === 'rounded') el.style.borderRadius = '16px';
+        else if (slot.shape === 'arch') el.style.borderRadius = '999px 999px 0 0';
+        else if (slot.shape === 'circle') el.style.borderRadius = '9999px';
+        else el.style.borderRadius = '0px';
+
+        if (slot.border) {
+          el.style.outline = '4px solid #ffffff';
+          el.style.outlineOffset = '-4px';
+        }
+
+        // Photo or Placeholder
+        if (slot.imgSrc) {
+          const img = document.createElement('img');
+          img.src = slot.imgSrc;
+          img.className = 'slot-img';
+          const scale = slot.zoom / 100;
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.objectFit = 'cover';
+          img.style.transform = `translate(calc(-50% + ${slot.panX}px), calc(-50% + ${slot.panY}px)) scale(${scale})`;
+          img.style.filter = `${slot.bw ? 'grayscale(100%)' : 'grayscale(0%)'} brightness(${slot.brightness}%)`;
+          el.appendChild(img);
+        } else {
+          const ui = document.createElement('div');
+          ui.className = 'slot-ui absolute inset-0 flex flex-col items-center justify-center text-center p-2 text-[#3d161b] bg-white/55 backdrop-blur-[1px]';
+          ui.innerHTML = `
+            <svg class="w-5 h-5 mb-1 opacity-80" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            <span class="text-[10px] font-semibold leading-tight">Click / Select to<br/>Upload Photo</span>
+          `;
+          el.appendChild(ui);
+        }
+
+        // Resize Handle
+        const handle = document.createElement('div');
+        handle.className = 'resize-handle';
+        handle.addEventListener('pointerdown', (ev) => {
+          ev.stopPropagation();
+          selectSlot(slot.id);
+          dragState = {
+            type: 'resize',
+            id: slot.id,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            origW: slot.w,
+            origH: slot.h
+          };
+          ev.target.setPointerCapture(ev.pointerId);
+        });
+        el.appendChild(handle);
+
+        // Drag / Select
+        el.addEventListener('pointerdown', (ev) => {
+          if (isDrawMode) return;
+          ev.stopPropagation();
+          selectSlot(slot.id);
+          dragState = {
+            type: 'move',
+            id: slot.id,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            origX: slot.x,
+            origY: slot.y
+          };
+          el.setPointerCapture(ev.pointerId);
+        });
+
+        // Double click to upload photo directly
+        el.addEventListener('dblclick', (ev) => {
+          ev.stopPropagation();
+          selectSlot(slot.id);
+          document.getElementById('slot-photo-input').click();
+        });
+
+        slotsLayer.appendChild(el);
+      });
+
+      syncSidebarControls();
+    }
+
+    function selectSlot(id) {
+      activeSlotId = id;
+      document.querySelectorAll('.photo-slot').forEach((el, idx) => {
+        if (slots[idx] && slots[idx].id === id) el.classList.add('active-slot');
+        else el.classList.remove('active-slot');
+      });
+      syncSidebarControls();
+    }
+
+    function syncSidebarControls() {
+      const panel = document
